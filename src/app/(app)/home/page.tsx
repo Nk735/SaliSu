@@ -8,9 +8,40 @@ import { getTripExpiryTime,isTripExpired } from "@/lib/trips/isTripExpired";
 
 type RequestStatus = "pending" | "accepted" | "declined";
 type RatingSummary = { average: number; count: number };
+const SUPPORT_DISMISSED_KEY="salisu-home-support-dismissed";
+
+function localDayKey(date:Date){
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+}
 
 export default function HomePage() {
-  const supabase=createClient(); const [trips,setTrips]=useState<any[]>([]); const [requestStatuses,setRequestStatuses]=useState<Record<string,RequestStatus>>({}); const [ratingSummaries,setRatingSummaries]=useState<Record<string,RatingSummary>>({}); const [type,setType]=useState(""); const [direction,setDirection]=useState("Tutti i tipi"); const [days,setDays]=useState<number[]>([]); const [profile,setProfile]=useState<any>(null); const [userId,setUserId]=useState(""); const [supportVisible,setSupportVisible]=useState(true); const [now,setNow]=useState(Date.now());
+  const supabase=createClient(); const [trips,setTrips]=useState<any[]>([]); const [requestStatuses,setRequestStatuses]=useState<Record<string,RequestStatus>>({}); const [ratingSummaries,setRatingSummaries]=useState<Record<string,RatingSummary>>({}); const [type,setType]=useState(""); const [direction,setDirection]=useState("Tutti i tipi"); const [days,setDays]=useState<number[]>([]); const [profile,setProfile]=useState<any>(null); const [userId,setUserId]=useState(""); const [supportVisible,setSupportVisible]=useState<boolean|null>(null); const [now,setNow]=useState(Date.now());
+  useEffect(()=>{
+    let timer:number;
+    const refreshVisibility=()=>{
+      window.clearTimeout(timer);
+      const currentTime=new Date();
+      setSupportVisible(window.localStorage.getItem(SUPPORT_DISMISSED_KEY)!==localDayKey(currentTime));
+      const nextMidnight=new Date(currentTime);
+      nextMidnight.setHours(24,0,0,0);
+      timer=window.setTimeout(refreshVisibility,nextMidnight.getTime()-currentTime.getTime()+50);
+    };
+    const handleVisibilityChange=()=>{if(document.visibilityState==="visible")refreshVisibility();};
+    refreshVisibility();
+    window.addEventListener("focus",refreshVisibility);
+    window.addEventListener("storage",refreshVisibility);
+    document.addEventListener("visibilitychange",handleVisibilityChange);
+    return()=>{
+      window.clearTimeout(timer);
+      window.removeEventListener("focus",refreshVisibility);
+      window.removeEventListener("storage",refreshVisibility);
+      document.removeEventListener("visibilitychange",handleVisibilityChange);
+    };
+  },[]);
+  function dismissSupportCard(){
+    window.localStorage.setItem(SUPPORT_DISMISSED_KEY,localDayKey(new Date()));
+    setSupportVisible(false);
+  }
   useEffect(()=>{
     const nextExpiry=trips.map(getTripExpiryTime).filter((expiry)=>expiry>now).sort((a,b)=>a-b)[0];
     if(!nextExpiry)return;
@@ -93,5 +124,5 @@ export default function HomePage() {
    return result;
   },[trips,type,direction,days,profile,now]);
   return <><TripFilters type={type} setType={setType} direction={direction} setDirection={setDirection} days={days} setDays={setDays}/>
-  <div className="space-y-3 px-4 pb-36 pt-4">{supportVisible&&<SupportCard onClose={()=>setSupportVisible(false)}/>} {filtered.length?<TripFeed trips={filtered} currentUserId={userId} selectedDays={days} requestStatuses={requestStatuses} ratingSummaries={ratingSummaries}/>:<div className="card rounded-2xl p-5 text-center"><p className="text-sm font-extrabold">Nessun tragitto disponibile</p></div>}</div></>;
+  <div className="space-y-3 px-4 pb-36 pt-4">{supportVisible&&<SupportCard onClose={dismissSupportCard}/>} {filtered.length?<TripFeed trips={filtered} currentUserId={userId} selectedDays={days} requestStatuses={requestStatuses} ratingSummaries={ratingSummaries}/>:<div className="card rounded-2xl p-5 text-center"><p className="text-sm font-extrabold">Nessun tragitto disponibile</p></div>}</div></>;
 }

@@ -1,14 +1,33 @@
 "use client";
 
 import {useEffect,useState} from "react";
-import {BadgeCheck,CarFront,Medal,Route,Sparkles,X,type LucideIcon} from "lucide-react";
+import {BadgeCheck,CarFront,Leaf,Medal,Route,Sparkles,X,type LucideIcon} from "lucide-react";
 import {createClient} from "@/lib/supabase/client";
 
 type BadgeCard={code:string;title:string;value:string;progress:number;icon:LucideIcon;earned:boolean;description:string};
-type BadgeSnapshot={codes:string[];reviewCount:number;reviewAverage:number;distanceKm:number;people:number};
+type BadgeSnapshot={codes:string[];reviewCount:number;reviewAverage:number;distanceKm:number;people:number;co2SavedKg:number};
 const RING_CIRCUMFERENCE=2*Math.PI*30;
+const CO2E_KG_PER_CAR_KM=0.16591;
+const TRIP_COMPLETION_GRACE_MS=24*60*60*1000;
 
 function relationRows(value:any):any[]{return Array.isArray(value)?value:value?[value]:[];}
+
+function completedRouteKm(trip:any):number{
+  const distanceKm=Number(trip?.distance_km);
+  return Number.isFinite(distanceKm)?distanceKm*(trip?.return_departure_at?2:1):0;
+}
+
+function acceptedSeatCount(trip:any):number{
+  return relationRows(trip?.trip_requests)
+    .filter((request:any)=>["accepted","completed"].includes(request.status))
+    .reduce((count:number,request:any)=>count+Number(request.seats||1),0);
+}
+
+function isRequestTripCompleted(trip:any,now:number):boolean{
+  if(trip?.type!=="request"||trip.status!=="completed")return false;
+  const finalDepartureAt=new Date(trip.return_departure_at||trip.departure_at).getTime();
+  return Number.isFinite(finalDepartureAt)&&finalDepartureAt+TRIP_COMPLETION_GRACE_MS<=now;
+}
 
 function nextMilestone(value:number,thresholds:number[]){
   const target=thresholds.find(threshold=>value<threshold)??thresholds[thresholds.length-1];
@@ -37,16 +56,17 @@ export function ProfileBadges({profileId}:{profileId:string}){
     const supabase=createClient();
     const loadProgress=async()=>{
       try{
-        const [badges,reviews,driverTrips,passengerRequests,carInvites]=await Promise.all([
+        const [badges,reviews,driverTrips,passengerRequests,carInvites,passengerCarInvites]=await Promise.all([
           supabase.from("user_badges").select("badge_code").eq("user_id",profileId),
           supabase.from("reviews").select("rating").eq("driver_id",profileId),
-          supabase.from("trips").select("distance_km,type,trip_requests(seats,status)").eq("driver_id",profileId).eq("status","completed"),
-          supabase.from("trip_requests").select("seats,status,trips(distance_km,type,status)").eq("passenger_id",profileId).in("status",["accepted","completed"]),
-          supabase.from("car_invites").select("status,trips(distance_km,status)").eq("inviter_id",profileId).eq("status","accepted")
+          supabase.from("trips").select("distance_km,type,return_departure_at,trip_requests(seats,status)").eq("driver_id",profileId).eq("status","completed"),
+          supabase.from("trip_requests").select("seats,status,trips(distance_km,type,status,return_departure_at)").eq("passenger_id",profileId).in("status",["accepted","completed"]),
+          supabase.from("car_invites").select("status,trips(distance_km,type,status,departure_at,return_departure_at)").eq("inviter_id",profileId).eq("status","accepted"),
+          supabase.from("car_invites").select("status,trips(distance_km,type,status,departure_at,return_departure_at)").eq("requester_id",profileId).eq("status","accepted")
         ]);
         if(!active)return;
         setLoaded(true);
-        if(badges.error||reviews.error||driverTrips.error||passengerRequests.error||carInvites.error){setSnapshot(null);return;}
+        if(badges.error||reviews.error||driverTrips.error||passengerRequests.error||carInvites.error||passengerCarInvites.error){setSnapshot(null);return;}
 
         const completedDriverTrips=driverTrips.data||[];
         const completedPassengerRequests=(passengerRequests.data||[]).filter((request:any)=>{
@@ -54,19 +74,33 @@ export function ProfileBadges({profileId}:{profileId:string}){
           return trip?.type==="offer"&&trip.status==="completed";
         });
         const completedInvites=(carInvites.data||[]).filter((invite:any)=>relationRows(invite.trips)[0]?.status==="completed");
+        const now=Date.now();
+        const completedDriverOffers=completedDriverTrips.filter((trip:any)=>trip.type==="offer");
+        const completedDriverRequestInvites=(carInvites.data||[]).filter((invite:any)=>isRequestTripCompleted(relationRows(invite.trips)[0],now));
+        const completedPassengerRequestInvites=(passengerCarInvites.data||[]).filter((invite:any)=>isRequestTripCompleted(relationRows(invite.trips)[0],now));
         const ratings=(reviews.data||[]).map((review:any)=>Number(review.rating));
         const distanceKm=completedDriverTrips.reduce((sum:number,trip:any)=>sum+Number(trip.distance_km||0),0)
           +completedPassengerRequests.reduce((sum:number,request:any)=>sum+Number(relationRows(request.trips)[0]?.distance_km||0),0)
           +completedInvites.reduce((sum:number,invite:any)=>sum+Number(relationRows(invite.trips)[0]?.distance_km||0),0);
-        const people=completedDriverTrips.filter((trip:any)=>trip.type==="offer").reduce((sum:number,trip:any)=>sum
-          +relationRows(trip.trip_requests).filter((request:any)=>["accepted","completed"].includes(request.status)).reduce((count:number,request:any)=>count+Number(request.seats||1),0),0)
+        const people=completedDriverOffers.reduce((sum:number,trip:any)=>sum+acceptedSeatCount(trip),0)
           +completedInvites.length;
+        const co2SavedKg=(
+          completedDriverOffers.reduce((sum:number,trip:any)=>sum
+            +completedRouteKm(trip)*CO2E_KG_PER_CAR_KM*acceptedSeatCount(trip),0)
+          +completedPassengerRequests.reduce((sum:number,request:any)=>sum
+            +completedRouteKm(relationRows(request.trips)[0])*CO2E_KG_PER_CAR_KM*Number(request.seats||1),0)
+          +completedDriverRequestInvites.reduce((sum:number,invite:any)=>sum
+            +completedRouteKm(relationRows(invite.trips)[0])*CO2E_KG_PER_CAR_KM,0)
+          +completedPassengerRequestInvites.reduce((sum:number,invite:any)=>sum
+            +completedRouteKm(relationRows(invite.trips)[0])*CO2E_KG_PER_CAR_KM,0)
+        );
         setSnapshot({
           codes:(badges.data||[]).map((badge:any)=>badge.badge_code),
           reviewCount:ratings.length,
           reviewAverage:ratings.length?ratings.reduce((sum:number,rating:number)=>sum+rating,0)/ratings.length:0,
           distanceKm,
-          people
+          people,
+          co2SavedKg
         });
       }catch{
         if(active){setLoaded(true);setSnapshot(null);}
@@ -80,13 +114,16 @@ export function ProfileBadges({profileId}:{profileId:string}){
   const reviews=nextMilestone(snapshot?.reviewCount||0,[5]);
   const kilometres=nextMilestone(snapshot?.distanceKm||0,[100,500,1000]);
   const people=nextMilestone(snapshot?.people||0,[5,20,50]);
+  const co2=nextMilestone(snapshot?.co2SavedKg||0,[5,20,50]);
   const kilometerBadge=codes.some(code=>["km_100","km_500","km_1000"].includes(code));
   const safeBadge=codes.some(code=>["safe_5","safe_20","safe_50"].includes(code));
+  const co2Badge=(snapshot?.co2SavedKg||0)>=5;
   const cards:BadgeCard[]=[
     {code:"first_100",title:"Primi 100",value:snapshot?(codes.includes("first_100")?"1/1":"0/1"):"—",progress:snapshot&&codes.includes("first_100")?1:0,icon:Medal,earned:codes.includes("first_100"),description:"È un riconoscimento automatico per chi si è iscritto tra i primi 100 utenti di SaliSu."},
     {code:"super_reviewed",title:"Super Recensito",value:snapshot?`${Math.min(snapshot.reviewCount,5)}/5`:"—",progress:snapshot?Math.min(snapshot.reviewCount/5,1):0,icon:Sparkles,earned:codes.includes("super_reviewed"),description:snapshot?`Ricevi almeno 5 recensioni con una media di almeno 4,8. Ora: ${snapshot.reviewCount} recensioni, media ${snapshot.reviewAverage.toFixed(1)}.`:"Ricevi almeno 5 recensioni con una media di almeno 4,8."},
     {code:"km",title:"Macina Km",value:snapshot?`${kilometres.current}/${kilometres.target} km`:"—",progress:snapshot?kilometres.progress:0,icon:Route,earned:kilometerBadge,description:snapshot?`Completa viaggi per accumulare chilometri. Progresso totale: ${Math.floor(snapshot.distanceKm)} km; soglie: 100, 500 e 1.000 km.`:"Completa viaggi per accumulare 100, poi 500 e infine 1.000 km."},
-    {code:"safe",title:"Passaggio Sicuro",value:snapshot?`${people.current}/${people.target} persone`:"—",progress:snapshot?people.progress:0,icon:CarFront,earned:safeBadge,description:snapshot?`Accompagna persone nei tuoi viaggi completati. Hai accompagnato ${snapshot.people}; soglie: 5, 20 e 50 persone.`:"Accompagna persone nei tuoi viaggi completati: le soglie sono 5, 20 e 50 persone."}
+    {code:"safe",title:"Passaggio Sicuro",value:snapshot?`${people.current}/${people.target} persone`:"—",progress:snapshot?people.progress:0,icon:CarFront,earned:safeBadge,description:snapshot?`Accompagna persone nei tuoi viaggi completati. Hai accompagnato ${snapshot.people}; soglie: 5, 20 e 50 persone.`:"Accompagna persone nei tuoi viaggi completati: le soglie sono 5, 20 e 50 persone."},
+    {code:"co2",title:"CO₂ Risparmiata",value:snapshot?`${snapshot.co2SavedKg.toFixed(1)} kg`:"—",progress:snapshot?Math.min(snapshot.co2SavedKg/co2.target,1):0,icon:Leaf,earned:co2Badge,description:snapshot?`Stima totale: ${snapshot.co2SavedKg.toFixed(1)} kg CO₂e. Usa la distanza comunale stimata salvata nel viaggio, non il chilometraggio GPS, e il fattore DESNZ 2026 di 0,16591 kg CO₂e/km. Assume che ogni passeggero avrebbe percorso lo stesso tragitto in auto propria e conta anche il ritorno previsto. Soglie: 5, 20 e 50 kg. Conducente e passeggero ricevono un credito personale: i valori dei profili non vanno sommati come totale globale.`:"Accumula CO₂e stimata risparmiata nei viaggi completati: soglie 5, 20 e 50 kg."}
   ];
   const unlockedCount=cards.filter(card=>card.earned).length;
 
@@ -94,7 +131,7 @@ export function ProfileBadges({profileId}:{profileId:string}){
     <section className="card space-y-3 rounded-2xl p-4" aria-labelledby="profile-milestones-title">
       <div className="flex items-center justify-between gap-3">
         <h3 id="profile-milestones-title" className="text-sm font-extrabold">Traguardi</h3>
-        <span className="text-xs font-bold tabular-nums text-muted" aria-label={`${snapshot?unlockedCount:"—"} di 4 sbloccati`}>{snapshot?unlockedCount:"—"}/4</span>
+        <span className="text-xs font-bold tabular-nums text-muted" aria-label={`${snapshot?unlockedCount:"—"} di 5 sbloccati`}>{snapshot?unlockedCount:"—"}/5</span>
       </div>
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
         {cards.map(card=><button key={card.code} type="button" onClick={()=>setSelectedBadge(card)} aria-haspopup="dialog" className="milestone-card flex min-h-[150px] min-w-0 flex-col items-center justify-center gap-2 rounded-xl border px-2 py-3 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400">
