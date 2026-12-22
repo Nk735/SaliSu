@@ -68,7 +68,7 @@ I file di riferimento per i client sono [`client.ts`](../../src/lib/supabase/cli
 | `/api/fuel/update` | `GET` protetta da `Authorization: Bearer <CRON_SECRET>`; aggiorna i prezzi tramite service role. |
 | `/api/trips/complete-expired` | `GET` protetta dallo stesso schema Bearer; invoca la RPC di completamento tramite service role. |
 
-Il middleware aggiorna la sessione e reindirizza gli utenti non autenticati dalle route protette; le route cron e Auth sono escluse da quel redirect. L'helper `requireProfile` è il controllo server-side aggiuntivo per il gruppo app: [`middleware.ts`](../../src/lib/supabase/middleware.ts#L7), [`requireProfile.ts`](../../src/lib/auth/requireProfile.ts#L5), [layout app](../../src/app/%28app%29/layout.tsx#L1) e [callback](../../src/app/auth/callback/route.ts#L5).
+Il middleware aggiorna la sessione e reindirizza gli utenti non autenticati dalle route protette; le route cron e Auth sono escluse da quel redirect. Un utente già autenticato può restare su `/reset-password`, mentre le altre pagine Auth lo reindirizzano a `/home`. L'helper `requireProfile` è il controllo server-side aggiuntivo per il gruppo app: [`middleware.ts`](../../src/lib/supabase/middleware.ts#L7), [`requireProfile.ts`](../../src/lib/auth/requireProfile.ts#L5), [layout app](../../src/app/%28app%29/layout.tsx#L1) e [callback](../../src/app/auth/callback/route.ts#L5).
 
 ## Confini Supabase
 

@@ -222,11 +222,14 @@ L'ordine qui sotto è quello cronologico dei file nel repository, non una confer
 | `20261222173000_phase3_chat_reads_fuel_region.sql` | Stato di lettura chat e regione carburante non regionale. |
 | `20261222174000_phase4_chat_preview_views.sql` | Viste per ultimo messaggio e conteggio non letti. |
 | `20261222175000_phase4_account_cleanup.sql` | Pulizia conversazioni dopo eliminazione account. |
+| `20261222221100_phase5_account_trip_cleanup.sql` | Rimuove richieste e inviti dei viaggi dell'account prima della cascata di eliminazione. |
+| `20261222222200_phase6_series_conversations.sql` | Una chat per serie e coppia di partecipanti; mantiene attive le altre corse quando se ne annulla una. |
 
 ## Note operative e punti da verificare
 
 1. **Non inferire lo stato remoto dai file.** Le migrazioni sono una cronologia locale; la loro applicazione e l'eventuale drift non sono stati controllati.
 2. **ACL delle funzioni.** Alcune funzioni hanno grant/revoke espliciti, altre solo `GRANT EXECUTE TO authenticated`. Verificare gli ACL effettivi sul database, inclusi i privilegi predefiniti per `PUBLIC`, prima di considerare chiuso il controllo degli accessi.
-3. **Cancellazione account e viaggi con attività.** La cancellazione dell'utente elimina il profilo e le FK prevedono cascade; il trigger `prevent_trip_delete_with_activity` rifiuta però la cancellazione di un viaggio con richieste o inviti. Questa combinazione potrebbe impedire la cancellazione di un account con viaggi attivi aventi attività. Il caso va riprodotto su un ambiente isolato prima di assumere che il flusso sia sempre completabile.
-4. **Indici.** Non aggiungere indici o modificare policy da questo manuale: prima misurare il database reale e concordare una migrazione separata.
-5. **Seed.** `supabase/seed.sql` non crea profili fittizi; il seed carburante è nella migrazione iniziale e usa `ON CONFLICT DO NOTHING`.
+3. **Cancellazione account e viaggi con attività.** Prima della cancellazione Auth, un trigger elimina richieste e inviti associati ai viaggi posseduti dall'account; la cascata può quindi eliminare tali viaggi senza incontrare il trigger di protezione. La cancellazione manuale dei viaggi con richieste o inviti resta vietata dal trigger `prevent_trip_delete_with_activity`.
+4. **Serie ricorrenti.** Le conversazioni vengono consolidate per serie e coppia di partecipanti, trasferendo messaggi e stato di lettura; le date si possono annullare individualmente o come serie.
+5. **Indici.** Non aggiungere indici o modificare policy da questo manuale: prima misurare il database reale e concordare una migrazione separata.
+6. **Seed.** `supabase/seed.sql` non crea profili fittizi; il seed carburante è nella migrazione iniziale e usa `ON CONFLICT DO NOTHING`.

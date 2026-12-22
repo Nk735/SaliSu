@@ -20,6 +20,7 @@ export async function updateSession(request: NextRequest) {
   );
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
+  const resetPasswordPage = path === "/reset-password";
   const authPage = path.startsWith("/login") || path.startsWith("/register") || path.startsWith("/forgot-password") || path.startsWith("/reset-password");
   const publicPage = path === "/" || path === "/privacy" || path === "/offline.html";
   const cronEndpoint = path === "/api/trips/complete-expired" || path === "/api/fuel/update";
@@ -28,7 +29,7 @@ export async function updateSession(request: NextRequest) {
     url.pathname = "/login";
     return NextResponse.redirect(url);
   }
-  if (user && authPage) {
+  if (user && authPage && !resetPasswordPage) {
     const url = request.nextUrl.clone();
     url.pathname = "/home";
     return NextResponse.redirect(url);

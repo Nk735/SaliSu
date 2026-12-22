@@ -79,6 +79,7 @@ type TripRequestRow = {
 type ConversationRow = {
   id: string;
   trip_id: string | null;
+  recurrence_group_id: string | null;
   participant_ids: string[];
   created_at: string;
   archived_at: string | null;
