@@ -1,19 +1,19 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { fallbackFuelPrices } from "@/lib/pricing/fuel";
+import type { FuelType } from "@/lib/pricing/fuel";
 
 const sourceUrl = "https://www.mimit.gov.it/it/energie-prezzi/osservaprezzi";
 
 export async function GET(request: NextRequest) {
-  const auth = request.headers.get("authorization");
-  const cron = request.headers.get("x-vercel-cron");
-  const secret = request.nextUrl.searchParams.get("secret");
-  if (process.env.CRON_SECRET && !cron && auth !== `Bearer ${process.env.CRON_SECRET}` && secret !== process.env.CRON_SECRET) {
+  const cronSecret = process.env.CRON_SECRET;
+  if (!cronSecret) {
+    return NextResponse.json({ error: "CRON_SECRET is not configured" }, { status: 500 });
+  }
+  if (request.headers.get("authorization") !== `Bearer ${cronSecret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const supabase = createAdminClient();
-  const prices = { ...fallbackFuelPrices };
+  const prices: Partial<Record<FuelType, number>> = {};
   try {
     const response = await fetch(sourceUrl, { headers: { "user-agent": "SaliSu-PWA/1.0" }, next: { revalidate: 3600 } });
     if (!response.ok) throw new Error(`MIMIT source returned ${response.status}`);
@@ -25,19 +25,25 @@ export async function GET(request: NextRequest) {
       return value >= 1 && value <= 3 ? value : null;
     };
     const benzina = pumpPrice("benzina"); const diesel = pumpPrice("diesel");
-    if (benzina) prices.benzina = benzina;
-    if (diesel) prices.diesel = diesel;
-  } catch {
-    // Safe regional fallback values are persisted when the public source is unavailable.
+    if (benzina === null || diesel === null) {
+      return NextResponse.json({ error: "Prezzi incompleti; prezzi salvati invariati." }, { status: 502 });
+    }
+    prices.benzina = benzina;
+    prices.diesel = diesel;
+  } catch (error) {
+    console.error("Impossibile aggiornare i prezzi carburanti:", error);
+    return NextResponse.json({ error: "Fonte carburanti non disponibile; prezzi salvati invariati." }, { status: 502 });
   }
 
+  const updatedAt = new Date().toISOString();
   const rows = Object.entries(prices).map(([fuel_type, price]) => ({
-    fuel_type,
+    fuel_type: fuel_type as FuelType,
     price,
-    region: "Puglia",
-    updated_at: new Date().toISOString(),
+    region: "Non regionale",
+    updated_at: updatedAt,
   }));
+  const supabase = createAdminClient();
   const { error } = await supabase.from("fuel_prices").upsert(rows, { onConflict: "fuel_type" });
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ source: sourceUrl, region: "Puglia", prices, updated_at: new Date().toISOString() });
+  return NextResponse.json({ source: sourceUrl, prices, updated_at: updatedAt });
 }

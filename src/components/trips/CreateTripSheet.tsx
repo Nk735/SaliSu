@@ -10,7 +10,7 @@ import { ZoneAutocomplete } from "@/components/ui/ZoneAutocomplete";
 import { showToast } from "@/components/ui/ToastProvider";
 
 export function CreateTripSheet({onClose}:{onClose:()=>void}) {
-  const supabase=createClient(); const [type,setType]=useState<"offer"|"request">("offer"); const [direction,setDirection]=useState<"Sola andata"|"Andata e ritorno"|"Solo ritorno">("Andata e ritorno"); const [zone,setZone]=useState(""); const [profileLoading,setProfileLoading]=useState(true); const [dest,setDest]=useState<"Bari Centro"|"Lungomare">("Bari Centro"); const [date,setDate]=useState(()=>new Date().toISOString().slice(0,10)); const [time,setTime]=useState("08:00"); const [returnTime,setReturnTime]=useState("17:30"); const [seats,setSeats]=useState(2); const [percent,setPercent]=useState(0); const [fuel,setFuel]=useState<keyof typeof fallbackFuelPrices>("benzina"); const [consumption,setConsumption]=useState(14); const [fuelPrice,setFuelPrice]=useState(fallbackFuelPrices.benzina); const [saving,setSaving]=useState(false); const [recurring,setRecurring]=useState(false); const [weekdays,setWeekdays]=useState<number[]>([1,3,4]); const [recurrenceUntil,setRecurrenceUntil]=useState(()=>{const end=new Date();end.setMonth(end.getMonth()+3);return end.toISOString().slice(0,10);}); const [profileMaps,setProfileMaps]=useState<{label:string|null;url:string|null}>({label:null,url:null}); const [km,setKm]=useState(0);
+  const supabase=createClient(); const [type,setType]=useState<"offer"|"request">("offer"); const [direction,setDirection]=useState<"Sola andata"|"Andata e ritorno"|"Solo ritorno">("Andata e ritorno"); const [zone,setZone]=useState(""); const [profileLoading,setProfileLoading]=useState(true); const [dest,setDest]=useState<"Bari Centro"|"Lungomare">("Bari Centro"); const [date,setDate]=useState(()=>new Date().toISOString().slice(0,10)); const [time,setTime]=useState("08:00"); const [returnTime,setReturnTime]=useState("17:30"); const [seats,setSeats]=useState(2); const [percent,setPercent]=useState(0); const [fuel,setFuel]=useState<keyof typeof fallbackFuelPrices>("benzina"); const [consumption,setConsumption]=useState(14); const [fuelPrice,setFuelPrice]=useState(fallbackFuelPrices.benzina); const [saving,setSaving]=useState(false); const [recurring,setRecurring]=useState(false); const [weekdays,setWeekdays]=useState<number[]>([1,3,4]); const [recurrenceUntil,setRecurrenceUntil]=useState(()=>{const end=new Date();end.setMonth(end.getMonth()+3);return end.toISOString().slice(0,10);}); const [profileMaps,setProfileMaps]=useState<{label:string|null;url:string|null}>({label:null,url:null}); const [km,setKm]=useState<number|null>(null); const [distanceError,setDistanceError]=useState<string|null>(null);
   useEffect(()=>{
     let active=true;
     void (async()=>{
@@ -43,8 +43,29 @@ export function CreateTripSheet({onClose}:{onClose:()=>void}) {
     })();
     return()=>{active=false;};
   },[supabase,fuel]);
-  useEffect(()=>{if(!zone)return;let active=true;(async()=>{const distance=await getMunicipalityDistance(zone,dest);if(active)setKm(distance);})();return()=>{active=false};},[zone,dest]);
-  const singleTripBase=calculateFairPrice(km,consumption,fuelPrice,seats);
+  useEffect(()=>{
+    let active=true;
+    setKm(null);
+    setDistanceError(null);
+    if(!zone)return()=>{active=false;};
+    void (async()=>{
+      try{
+        const distance=await getMunicipalityDistance(zone,dest);
+        if(!active)return;
+        if(distance===null){
+          setDistanceError("Non è stato possibile calcolare la distanza per questo comune.");
+          return;
+        }
+        setKm(distance);
+      }catch(error){
+        if(!active)return;
+        console.error("Impossibile calcolare la distanza del tragitto:",error);
+        setDistanceError("Impossibile calcolare la distanza. Verifica il comune e riprova.");
+      }
+    })();
+    return()=>{active=false;};
+  },[zone,dest]);
+  const singleTripBase=calculateFairPrice(km??0,consumption,fuelPrice,seats);
   const base=direction==="Andata e ritorno"?singleTripBase*2:singleTripBase;
   const final=adjustPrice(base,percent);
   function toggleRecurring(enabled:boolean){
@@ -65,6 +86,7 @@ export function CreateTripSheet({onClose}:{onClose:()=>void}) {
   }
   async function submit(e:React.FormEvent){
     e.preventDefault();
+    if(km===null){showToast(distanceError||"Attendi il calcolo della distanza prima di pubblicare.","error");return;}
     setSaving(true);
     try{
       const {data:{user},error:userError}=await supabase.auth.getUser();
@@ -80,7 +102,7 @@ export function CreateTripSheet({onClose}:{onClose:()=>void}) {
       }else{dates.push(date);}
       if(!dates.length){showToast("Nessuna data disponibile per questo tragitto.","error");return;}
       const recurrenceGroupId=recurring?crypto.randomUUID():null;
-      const rows=dates.map((dateValue)=>{const departure=new Date(`${dateValue}T12:00:00`);departure.setHours(h,m,0,0);const returnDeparture=direction==="Andata e ritorno"?(()=>{const value=new Date(`${dateValue}T12:00:00`);value.setHours(rh,rm,0,0);return value.toISOString();})():null;return {driver_id:user.id,type,direction,origin_zone:zone,destination:dest,departure_at:departure.toISOString(),return_departure_at:returnDeparture,seats_available:type==="offer"?seats:0,price_per_passenger:type==="offer"?final:0,fuel_type:fuel,distance_km:km,note:null,maps_label:profileMaps.label,maps_url:profileMaps.url,status:"active",is_recurring:recurring,recurrence_days:recurring?weekdays:null,recurrence_until:recurring?recurrenceUntil:null,recurrence_group_id:recurrenceGroupId};});
+      const rows=dates.map((dateValue)=>{const departure=new Date(`${dateValue}T12:00:00`);departure.setHours(h,m,0,0);const returnDeparture=direction==="Andata e ritorno"?(()=>{const value=new Date(`${dateValue}T12:00:00`);value.setHours(rh,rm,0,0);return value.toISOString();})():null;return {driver_id:user.id,type,direction,origin_zone:zone,destination:dest,departure_at:departure.toISOString(),return_departure_at:returnDeparture,seats_available:type==="offer"?seats:0,price_per_passenger:type==="offer"?final:0,fuel_type:fuel,distance_km:km,note:null,maps_label:profileMaps.label,maps_url:profileMaps.url,status:"active" as const,is_recurring:recurring,recurrence_days:recurring?weekdays:null,recurrence_until:recurring?recurrenceUntil:null,recurrence_group_id:recurrenceGroupId};});
       const {error}=await supabase.from("trips").insert(rows);
       if(error){showToast("Impossibile pubblicare il tragitto: "+error.message,"error");return;}
       window.dispatchEvent(new Event("salisu:trip-created"));
@@ -109,7 +131,8 @@ export function CreateTripSheet({onClose}:{onClose:()=>void}) {
     <div className="grid grid-cols-2 gap-2"><label className="text-xs font-bold">{direction==="Solo ritorno"?"Orario ritorno":"Orario andata"}<input type="time" value={time} onChange={e=>setTime(e.target.value)} className="mt-1.5 w-full rounded-xl border border-line bg-card px-3 py-2.5"/></label>{direction==="Andata e ritorno"&&<label className="text-xs font-bold">Orario ritorno<input type="time" value={returnTime} onChange={e=>setReturnTime(e.target.value)} className="mt-1.5 w-full rounded-xl border border-line bg-card px-3 py-2.5"/></label>}</div>
     <div className="rounded-2xl border border-line bg-card p-4"><label className="flex cursor-pointer items-center justify-between text-xs font-bold"><span>Viaggio ricorrente</span><span className={`h-6 w-11 rounded-full p-1 transition ${recurring?"bg-brand":"bg-subtle"}`}><input type="checkbox" checked={recurring} onChange={e=>toggleRecurring(e.target.checked)} className="sr-only"/><span className={`block h-4 w-4 rounded-full bg-card transition ${recurring?"translate-x-5":"translate-x-0"}`}/></span></label>{recurring&&<div className="mt-3 space-y-3"><div className="grid grid-cols-7 gap-1">{[["Dom",0],["Lun",1],["Mar",2],["Mer",3],["Gio",4],["Ven",5],["Sab",6]].map(([label,day])=>{const value=Number(day);return <button key={value} type="button" onClick={()=>setWeekdays(v=>v.includes(value)?v.filter(d=>d!==value):[...v,value])} className={`rounded-lg py-2 text-[9px] font-bold ${weekdays.includes(value)?"bg-brand text-brandText":"bg-subtle text-muted"}`}>{label}</button>;})}</div><label className="block text-xs font-bold">Pubblica fino al<input type="date" value={recurrenceUntil} min={date} onChange={e=>setRecurrenceUntil(e.target.value)} className="mt-1.5 w-full rounded-xl border border-line bg-card px-3 py-2.5"/></label></div>}</div>
     {profileMaps.url&&<a href={profileMaps.url} target="_blank" rel="noreferrer" className="block rounded-xl border border-accentWarmBorder bg-accentWarmSoft p-3 text-xs font-bold text-accentWarm">📍 {profileMaps.label||"Punto Google Maps"}</a>}
-    {type==="offer"&&<div className="rounded-2xl border border-line bg-card p-4"><div className="mb-3 flex justify-between text-[11px]"><span className="font-bold text-muted">Carburante medio Puglia</span><span className="font-extrabold text-ink">{fuelPrice.toLocaleString("it-IT",{style:"currency",currency:"EUR"})}/L</span></div><FairPriceSlider percent={percent} setPercent={setPercent} price={base}/><p className="mt-2 text-[10px] text-muted">{km} km · {consumption} km/L · prezzo consigliato {base.toLocaleString("it-IT",{style:"currency",currency:"EUR"})}</p></div>}
-    <button disabled={saving||profileLoading||!zone} className="w-full rounded-xl bg-brand py-3 text-sm font-extrabold text-brandText disabled:opacity-60">{profileLoading?"Caricamento profilo...":saving?"Salvataggio...":"Pubblica tragitto"}</button>
+    {zone&&km===null&&<p role="status" className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs font-semibold text-destructive">{distanceError||"Calcolo della distanza..."}</p>}
+    {type==="offer"&&km!==null&&<div className="rounded-2xl border border-line bg-card p-4"><div className="mb-3 flex justify-between text-[11px]"><span className="font-bold text-muted">Prezzo carburante indicativo</span><span className="font-extrabold text-ink">{fuelPrice.toLocaleString("it-IT",{style:"currency",currency:"EUR"})}/L</span></div><FairPriceSlider percent={percent} setPercent={setPercent} price={base}/><p className="mt-2 text-[10px] text-muted">{km} km · {consumption} km/L · prezzo consigliato {base.toLocaleString("it-IT",{style:"currency",currency:"EUR"})}</p><p className="mt-1 text-[10px] text-muted">Valore di riferimento, non una media regionale.</p></div>}
+    <button disabled={saving||profileLoading||!zone||km===null} className="w-full rounded-xl bg-brand py-3 text-sm font-extrabold text-brandText disabled:opacity-60">{profileLoading?"Caricamento profilo...":saving?"Salvataggio...":"Pubblica tragitto"}</button>
   </form></div></div>;
 }

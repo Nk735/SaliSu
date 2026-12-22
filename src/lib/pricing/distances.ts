@@ -30,7 +30,7 @@ function haversineKm(lat1:number, lon1:number, lat2:number, lon2:number) {
 export async function getMunicipalityDistance(
   municipality:string,
   destination:"Bari Centro"|"Lungomare",
-) {
+): Promise<number | null> {
   const cached=DISTANCE_CACHE.get(`${municipality}|${destination}`);
   if (cached !== undefined) return cached;
 
@@ -40,31 +40,30 @@ export async function getMunicipalityDistance(
     return staticDistance;
   }
 
-  try {
-    const params=new URLSearchParams({
-      format:"json",
-      limit:"1",
-      countrycodes:"it",
-      q:`${municipality}, Puglia, Italy`,
-    });
-    const response=await fetch(`https://nominatim.openstreetmap.org/search?${params}`,{
-      headers:{Accept:"application/json"},
-    });
-    if (!response.ok) throw new Error("Geocoding failed");
-    const results=await response.json() as Array<{lat:string;lon:string}>;
-    if (!results.length) return 0;
-    const point=results[0];
-    const destinationPoint=DESTINATION_COORDINATES[destination];
-    const straightDistance=haversineKm(
-      Number(point.lat),
-      Number(point.lon),
-      destinationPoint.lat,
-      destinationPoint.lon,
-    );
-    const roadDistance=Math.max(1,Math.round(straightDistance*1.25));
-    DISTANCE_CACHE.set(`${municipality}|${destination}`,roadDistance);
-    return roadDistance;
-  } catch {
-    return 0;
-  }
+  const params=new URLSearchParams({
+    format:"json",
+    limit:"1",
+    countrycodes:"it",
+    q:`${municipality}, Puglia, Italy`,
+  });
+  const response=await fetch(`https://nominatim.openstreetmap.org/search?${params}`,{
+    headers:{Accept:"application/json"},
+  });
+  if (!response.ok) throw new Error("Geocoding failed");
+  const results=await response.json() as Array<{lat:string;lon:string}>;
+  if (!results.length) return null;
+  const point=results[0];
+  const destinationPoint=DESTINATION_COORDINATES[destination];
+  const latitude=Number(point.lat);
+  const longitude=Number(point.lon);
+  if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  const straightDistance=haversineKm(
+    latitude,
+    longitude,
+    destinationPoint.lat,
+    destinationPoint.lon,
+  );
+  const roadDistance=Math.max(1,Math.round(straightDistance*1.25));
+  DISTANCE_CACHE.set(`${municipality}|${destination}`,roadDistance);
+  return roadDistance;
 }

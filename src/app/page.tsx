@@ -1,5 +1,11 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { SaliSuVetrina } from "@/components/marketing/SaliSuVetrina";
+
+export const metadata = {
+  title: "SaliSu — Il tragitto condiviso per Deloitte Bari",
+  description:
+    "Il carpooling quotidiano per i colleghi Deloitte Bari: condividi il tragitto casa-ufficio e dividete le spese reali.",
+};
 
 export default async function Page({
   searchParams,
@@ -11,7 +17,5 @@ export default async function Page({
     redirect(`/auth/callback?code=${encodeURIComponent(code)}&next=/home`);
   }
 
-  const supabase = await createClient();
-  const { data:{ user } } = await supabase.auth.getUser();
-  redirect(user ? "/home" : "/login");
+  return <SaliSuVetrina />;
 }

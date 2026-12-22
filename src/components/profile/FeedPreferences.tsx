@@ -5,10 +5,11 @@ import { createClient } from "@/lib/supabase/client";
 import { ZoneAutocomplete } from "@/components/ui/ZoneAutocomplete";
 import { showToast } from "@/components/ui/ToastProvider";
 import { PUGLIA_MUNICIPALITIES, normalizeMunicipality } from "@/lib/pugliaMunicipalities";
+import type {Profile} from "@/types/models";
 
-type ActiveNode = { starting_zone: string; users_count: number | string };
+type ActiveNode = { starting_zone: string | null; users_count: number };
 
-export function FeedPreferences({ profile }: { profile: any }) {
+export function FeedPreferences({ profile }: { profile: Profile }) {
   const supabase = createClient();
   const [showOnlyStartingZone, setShowOnlyStartingZone] = useState(profile.show_only_starting_zone ?? true);
   const [additionalZones, setAdditionalZones] = useState<string[]>(
@@ -36,7 +37,7 @@ export function FeedPreferences({ profile }: { profile: any }) {
         setUsersCount(null);
         showToast("Impossibile caricare il numero di utenti della tua città.", "error");
       } else {
-        const cityNodes = (data || []) as ActiveNode[];
+        const cityNodes: ActiveNode[] = data || [];
         const count = cityNodes
           .filter((node) => node.starting_zone === profile.starting_zone)
           .reduce((total, node) => total + Number(node.users_count || 0), 0);

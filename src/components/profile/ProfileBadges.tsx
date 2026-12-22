@@ -3,30 +3,35 @@
 import {useEffect,useState} from "react";
 import {BadgeCheck,CarFront,Leaf,Medal,Route,Sparkles,X,type LucideIcon} from "lucide-react";
 import {createClient} from "@/lib/supabase/client";
+import {isTripCompletionEligible} from "@/lib/trips/lifecycle";
+import type {Tables} from "@/types/database";
 
 type BadgeCard={code:string;title:string;value:string;progress:number;icon:LucideIcon;earned:boolean;description:string};
 type BadgeSnapshot={codes:string[];reviewCount:number;reviewAverage:number;distanceKm:number;people:number;co2SavedKg:number};
 const RING_CIRCUMFERENCE=2*Math.PI*30;
 const CO2E_KG_PER_CAR_KM=0.16591;
-const TRIP_COMPLETION_GRACE_MS=24*60*60*1000;
 
-function relationRows(value:any):any[]{return Array.isArray(value)?value:value?[value]:[];}
+type RequestTripRelation=Pick<Tables<"trips">,"distance_km"|"type"|"status"|"return_departure_at">;
+type InviteTripRelation=RequestTripRelation&Pick<Tables<"trips">,"departure_at">;
+type DriverTripProgress=Pick<Tables<"trips">,"distance_km"|"type"|"return_departure_at"> & {
+  trip_requests:Pick<Tables<"trip_requests">,"seats"|"status">[];
+};
+function relationRows<T>(value:T|T[]|null|undefined):T[]{return Array.isArray(value)?value:value?[value]:[];}
 
-function completedRouteKm(trip:any):number{
+function completedRouteKm(trip:Pick<RequestTripRelation,"distance_km"|"return_departure_at">|null|undefined):number{
   const distanceKm=Number(trip?.distance_km);
   return Number.isFinite(distanceKm)?distanceKm*(trip?.return_departure_at?2:1):0;
 }
 
-function acceptedSeatCount(trip:any):number{
+function acceptedSeatCount(trip:Pick<DriverTripProgress,"trip_requests">|null|undefined):number{
   return relationRows(trip?.trip_requests)
-    .filter((request:any)=>["accepted","completed"].includes(request.status))
-    .reduce((count:number,request:any)=>count+Number(request.seats||1),0);
+    .filter(request=>request.status==="accepted"||request.status==="completed")
+    .reduce<number>((count,request)=>count+Number(request.seats||1),0);
 }
 
-function isRequestTripCompleted(trip:any,now:number):boolean{
+function isRequestTripCompleted(trip:InviteTripRelation|null|undefined,now:number):boolean{
   if(trip?.type!=="request"||trip.status!=="completed")return false;
-  const finalDepartureAt=new Date(trip.return_departure_at||trip.departure_at).getTime();
-  return Number.isFinite(finalDepartureAt)&&finalDepartureAt+TRIP_COMPLETION_GRACE_MS<=now;
+  return isTripCompletionEligible(trip.departure_at,trip.return_departure_at,now);
 }
 
 function nextMilestone(value:number,thresholds:number[]){
@@ -69,40 +74,41 @@ export function ProfileBadges({profileId}:{profileId:string}){
         if(badges.error||reviews.error||driverTrips.error||passengerRequests.error||carInvites.error||passengerCarInvites.error){setSnapshot(null);return;}
 
         const completedDriverTrips=driverTrips.data||[];
-        const completedPassengerRequests=(passengerRequests.data||[]).filter((request:any)=>{
+        const completedPassengerRequests=(passengerRequests.data||[]).filter(request=>{
           const trip=relationRows(request.trips)[0];
           return trip?.type==="offer"&&trip.status==="completed";
         });
-        const completedInvites=(carInvites.data||[]).filter((invite:any)=>relationRows(invite.trips)[0]?.status==="completed");
+        const completedInvites=(carInvites.data||[]).filter(invite=>relationRows(invite.trips)[0]?.status==="completed");
         const now=Date.now();
-        const completedDriverOffers=completedDriverTrips.filter((trip:any)=>trip.type==="offer");
-        const completedDriverRequestInvites=(carInvites.data||[]).filter((invite:any)=>isRequestTripCompleted(relationRows(invite.trips)[0],now));
-        const completedPassengerRequestInvites=(passengerCarInvites.data||[]).filter((invite:any)=>isRequestTripCompleted(relationRows(invite.trips)[0],now));
-        const ratings=(reviews.data||[]).map((review:any)=>Number(review.rating));
-        const distanceKm=completedDriverTrips.reduce((sum:number,trip:any)=>sum+Number(trip.distance_km||0),0)
-          +completedPassengerRequests.reduce((sum:number,request:any)=>sum+Number(relationRows(request.trips)[0]?.distance_km||0),0)
-          +completedInvites.reduce((sum:number,invite:any)=>sum+Number(relationRows(invite.trips)[0]?.distance_km||0),0);
-        const people=completedDriverOffers.reduce((sum:number,trip:any)=>sum+acceptedSeatCount(trip),0)
+        const completedDriverOffers=completedDriverTrips.filter(trip=>trip.type==="offer");
+        const completedDriverRequestInvites=(carInvites.data||[]).filter(invite=>isRequestTripCompleted(relationRows(invite.trips)[0],now));
+        const completedPassengerRequestInvites=(passengerCarInvites.data||[]).filter(invite=>isRequestTripCompleted(relationRows(invite.trips)[0],now));
+        const ratings=(reviews.data||[]).map(review=>Number(review.rating));
+        const distanceKm=completedDriverTrips.reduce<number>((sum,trip)=>sum+Number(trip.distance_km||0),0)
+          +completedPassengerRequests.reduce<number>((sum,request)=>sum+Number(relationRows(request.trips)[0]?.distance_km||0),0)
+          +completedInvites.reduce<number>((sum,invite)=>sum+Number(relationRows(invite.trips)[0]?.distance_km||0),0);
+        const people=completedDriverOffers.reduce<number>((sum,trip)=>sum+acceptedSeatCount(trip),0)
           +completedInvites.length;
         const co2SavedKg=(
-          completedDriverOffers.reduce((sum:number,trip:any)=>sum
+          completedDriverOffers.reduce<number>((sum,trip)=>sum
             +completedRouteKm(trip)*CO2E_KG_PER_CAR_KM*acceptedSeatCount(trip),0)
-          +completedPassengerRequests.reduce((sum:number,request:any)=>sum
+          +completedPassengerRequests.reduce<number>((sum,request)=>sum
             +completedRouteKm(relationRows(request.trips)[0])*CO2E_KG_PER_CAR_KM*Number(request.seats||1),0)
-          +completedDriverRequestInvites.reduce((sum:number,invite:any)=>sum
+          +completedDriverRequestInvites.reduce<number>((sum,invite)=>sum
             +completedRouteKm(relationRows(invite.trips)[0])*CO2E_KG_PER_CAR_KM,0)
-          +completedPassengerRequestInvites.reduce((sum:number,invite:any)=>sum
+          +completedPassengerRequestInvites.reduce<number>((sum,invite)=>sum
             +completedRouteKm(relationRows(invite.trips)[0])*CO2E_KG_PER_CAR_KM,0)
         );
         setSnapshot({
-          codes:(badges.data||[]).map((badge:any)=>badge.badge_code),
+          codes:(badges.data||[]).map(badge=>badge.badge_code),
           reviewCount:ratings.length,
-          reviewAverage:ratings.length?ratings.reduce((sum:number,rating:number)=>sum+rating,0)/ratings.length:0,
+          reviewAverage:ratings.length?ratings.reduce<number>((sum,rating)=>sum+rating,0)/ratings.length:0,
           distanceKm,
           people,
           co2SavedKg
         });
-      }catch{
+      }catch(error){
+        console.error("Impossibile calcolare i badge del profilo:",error);
         if(active){setLoaded(true);setSnapshot(null);}
       }
     };
@@ -111,7 +117,6 @@ export function ProfileBadges({profileId}:{profileId:string}){
   },[profileId]);
 
   const codes=snapshot?.codes||[];
-  const reviews=nextMilestone(snapshot?.reviewCount||0,[5]);
   const kilometres=nextMilestone(snapshot?.distanceKm||0,[100,500,1000]);
   const people=nextMilestone(snapshot?.people||0,[5,20,50]);
   const co2=nextMilestone(snapshot?.co2SavedKg||0,[5,20,50]);
