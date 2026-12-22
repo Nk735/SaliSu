@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
+import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import { ServiceWorker } from "@/components/shell/ServiceWorker";
 
@@ -22,7 +23,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <head>
         <script dangerouslySetInnerHTML={{__html:"try{document.documentElement.dataset.theme=localStorage.getItem('salisu-theme')==='light'?'light':'dark'}catch{document.documentElement.dataset.theme='dark'}"}} />
       </head>
-      <body>{children}<ServiceWorker /><Analytics /></body>
+      <body>{children}<ServiceWorker /><Analytics /><SpeedInsights /></body>
     </html>
   );
 }
