@@ -1,6 +1,7 @@
 "use client";
+import type {CarInvite} from "@/types/models";
 
-export function CarInviteCard({invite, isRequester, driverName, onAccept, onDecline}:{invite:any;isRequester:boolean;driverName:string;onAccept:()=>void;onDecline:()=>void}) {
+export function CarInviteCard({invite, isRequester, driverName, onAccept, onDecline}:{invite:CarInvite;isRequester:boolean;driverName:string;onAccept:()=>void;onDecline:()=>void}) {
   const pending=invite?.status==="pending";
   return <div className="rounded-2xl border border-accentWarmBorder bg-accentWarmSoft p-4">
     <p className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-accentWarm">Invito in auto</p>

@@ -5,9 +5,10 @@ import { DestinationSelector } from "./DestinationSelector";
 import { useRouter } from "next/navigation";
 import { ZoneAutocomplete } from "@/components/ui/ZoneAutocomplete";
 import { PUGLIA_MUNICIPALITIES, normalizeMunicipality } from "@/lib/pugliaMunicipalities";
+import type { Destination } from "@/lib/destinations";
 
 export function OnboardingForm({ userId, initialName="", initialZone="" }:{userId:string;initialName?:string;initialZone?:string}) {
-  const [name,setName]=useState(initialName); const [dest,setDest]=useState("Bari Centro"); const [zone,setZone]=useState(initialZone); const [loading,setLoading]=useState(false);
+  const [name,setName]=useState(initialName); const [dest,setDest]=useState<Destination>("Bari Centro"); const [zone,setZone]=useState(initialZone); const [loading,setLoading]=useState(false);
   const router=useRouter(); const supabase=createClient();
   async function submit(e:React.FormEvent){
     e.preventDefault();

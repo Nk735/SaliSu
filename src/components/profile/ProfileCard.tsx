@@ -4,13 +4,14 @@ import { createClient } from "@/lib/supabase/client";
 import { ZoneAutocomplete } from "@/components/ui/ZoneAutocomplete";
 import { Pencil } from "lucide-react";
 import { showToast } from "@/components/ui/ToastProvider";
+import type {Profile} from "@/types/models";
 
 export function getInitials(name:string){
   const parts=name.trim().split(/\s+/).filter(Boolean);
   return (parts.length>1?`${parts[0][0]}${parts[parts.length-1][0]}`:(parts[0]?.slice(0,2)||"SU")).toUpperCase();
 }
 
-export function ProfileCard({profile,editing,activeSection,onToggle,onEditSection,onSaved}:{profile:any;editing:boolean;activeSection:string|null;onToggle:()=>void;onEditSection:(section:string)=>void;onSaved:(values:any)=>void}){
+export function ProfileCard({profile,editing,activeSection,onToggle,onEditSection,onSaved}:{profile:Profile;editing:boolean;activeSection:string|null;onToggle:()=>void;onEditSection:(section:string)=>void;onSaved:(values:Partial<Profile>)=>void}){
   const supabase=createClient(); const [zone,setZone]=useState(profile.starting_zone||""); const [destination,setDestination]=useState<"Bari Centro"|"Lungomare">(profile.preferred_destination||"Bari Centro"); const [saving,setSaving]=useState(false);
   async function saveZone(){setSaving(true);const {error}=await supabase.from("profiles").update({starting_zone:zone}).eq("id",profile.id);setSaving(false);if(error){showToast("Impossibile salvare il comune: "+error.message,"error");return;}onSaved({starting_zone:zone});}
   async function saveDestination(){setSaving(true);const {error}=await supabase.from("profiles").update({preferred_destination:destination}).eq("id",profile.id);setSaving(false);if(error){showToast("Impossibile salvare la sede di arrivo: "+error.message,"error");return;}onSaved({preferred_destination:destination});}

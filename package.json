@@ -6,7 +6,10 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint .",
+    "test": "tsx --test tests/*.test.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check \"tests/**/*.ts\" \"src/lib/trips/lifecycle.ts\" \".github/workflows/*.yml\" \".eslintrc.json\" \".prettierrc.json\" \"package.json\""
   },
   "dependencies": {
     "@supabase/ssr": "^0.7.0",
@@ -24,8 +27,12 @@
     "@types/react": "^19.1.12",
     "@types/react-dom": "^19.1.9",
     "autoprefixer": "^10.4.21",
+    "eslint": "^8.57.1",
+    "eslint-config-next": "^15.5.31",
     "postcss": "^8.5.6",
+    "prettier": "^3.10.3",
     "tailwindcss": "^3.4.17",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.2"
   }
 }

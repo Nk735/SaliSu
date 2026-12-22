@@ -1,4 +1,6 @@
-export function getTripGroupKey(trip: any) {
+import type { TripGroup, TripGroupingFields } from "@/types/models";
+
+export function getTripGroupKey(trip: TripGroupingFields) {
   if (trip.recurrence_group_id) return `series:${trip.recurrence_group_id}`;
   if (!trip.is_recurring) return `trip:${trip.id}`;
   return [
@@ -14,8 +16,11 @@ export function getTripGroupKey(trip: any) {
   ].join(":");
 }
 
-export function groupTrips(trips: any[], selectedDays: number[] = []) {
-  const groups = new Map<string, any>();
+export function groupTrips<T extends TripGroupingFields>(
+  trips: T[],
+  selectedDays: number[] = [],
+): TripGroup<T>[] {
+  const groups = new Map<string, TripGroup<T>>();
 
   trips.forEach((trip) => {
     const key = getTripGroupKey(trip);
@@ -28,12 +33,12 @@ export function groupTrips(trips: any[], selectedDays: number[] = []) {
   });
 
   return [...groups.values()].sort((a, b) => {
-    const overlap = (group: any) =>
+    const overlap = (group: TripGroup<T>) =>
       selectedDays.reduce(
         (count, day) =>
           count +
           (group.groupedTrips.some(
-            (trip: any) => new Date(trip.departure_at).getDay() === day,
+            (trip) => new Date(trip.departure_at).getDay() === day,
           )
             ? 1
             : 0),
